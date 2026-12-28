@@ -5,34 +5,76 @@ on:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
+
     container:
       image: barichello/godot-ci:4.3
 
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
       - name: Setup Godot Android
         run: |
-          mkdir -p ~/.config
-          mkdir -p ~/.local/share/godot/export_templates
-          mv /root/.config/godot ~/.config/godot
-          mv /root/.local/share/godot/export_templates/4.3.stable ~/.local/share/godot/export_templates/4.3.stable
-          echo 'export/android/java_sdk_path = "/usr/lib/jvm/java-17-openjdk-amd64"' >> ~/.config/godot/editor_settings-4.3.tres
+          mkdir -p "$HOME/.config/godot"
+          mkdir -p "$HOME/.local/share/godot/export_templates"
 
-      - name: Extract project
+          cp -a /root/.local/share/godot/export_templates/4.3.stable \
+            "$HOME/.local/share/godot/export_templates/"
+
+          cat > "$HOME/.config/godot/editor_settings-4.3.tres" <<'EOF'
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/java_sdk_path = "/usr/lib/jvm/java-17-openjdk-amd64"
+          export/android/android_sdk_path = "/usr/lib/android-sdk"
+          export/android/debug_keystore = "/root/debug.keystore"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          EOF
+
+      - name: Install Android SDK components
         run: |
-          mkdir game
-          ZIP_FILE=$(find . -type f -iname '*.zip' -print -quit)
+          yes | sdkmanager --sdk_root="$ANDROID_HOME" --licenses
+          sdkmanager --sdk_root="$ANDROID_HOME" \
+            "platform-tools" \
+            "build-tools;33.0.2" \
+            "platforms;android-33" \
+            "cmake;3.22.1" \
+            "ndk;25.2.9519653"
+
+      - name: Extract game project
+        run: |
+          mkdir -p game
+
+          ZIP_FILE=$(find . -type f -iname '*.zip' \
+            -not -path './.git/*' -print -quit)
+
+          if [ -z "$ZIP_FILE" ]; then
+            echo "File ZIP tidak ditemukan!"
+            exit 1
+          fi
+
+          echo "Menggunakan file: $ZIP_FILE"
           unzip -q "$ZIP_FILE" -d game
+
           PROJECT=$(find game -name project.godot -print -quit)
+
+          if [ -z "$PROJECT" ]; then
+            echo "project.godot tidak ditemukan!"
+            exit 1
+          fi
+
           echo "PROJECT_DIR=$(dirname "$PROJECT")" >> "$GITHUB_ENV"
 
-      - name: Build APK
+      - name: Build Android APK
         run: |
           cd "$PROJECT_DIR"
           mkdir -p build
-          godot --headless --verbose --export-debug Android build/Driftbound-Raft.apk
+
+          godot --headless --verbose \
+            --export-debug "Android" \
+            "$PWD/build/Driftbound-Raft.apk"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
