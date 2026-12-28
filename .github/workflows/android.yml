@@ -6,7 +6,7 @@ on:
 
 jobs:
   build:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-latest
 
     container:
       image: barichello/godot-ci:4.3
@@ -15,28 +15,43 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Godot Android
+      - name: Setup Android Export
         run: |
-          echo "=== ENVIRONMENT ==="
-          echo "HOME=$HOME"
-          echo "ANDROID_HOME=$ANDROID_HOME"
-          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
+          mkdir -p "$HOME/.config"
+          mkdir -p "$HOME/.local/share/godot/export_templates"
 
-          echo "=== JAVA ==="
-          java -version
+          cp -a /root/.config/godot "$HOME/.config/"
 
-          echo "=== GODOT ==="
-          godot --version
+          mv /root/.local/share/godot/export_templates/4.3.stable \
+            "$HOME/.local/share/godot/export_templates/4.3.stable"
 
-          echo "=== SDK ==="
-          ls -la /usr/lib/android-sdk/ || true
-          ls -la "$ANDROID_HOME" || true
+          mkdir -p "$HOME/.android"
 
-          echo "=== BUILD TOOLS ==="
-          find / -type d -name "33.0.2" 2>/dev/null | head -20
+          keytool -genkeypair \
+            -keystore "$HOME/.android/debug.keystore" \
+            -storepass android \
+            -alias androiddebugkey \
+            -keypass android \
+            -dname "CN=Android Debug,O=Android,C=US" \
+            -validity 10000 \
+            -keyalg RSA \
+            -keysize 2048
 
-          echo "=== EXPORT TEMPLATES ==="
-          find / -name "android_debug.apk" 2>/dev/null | head -20
+          cat >> "$HOME/.config/godot/editor_settings-4.3.tres" <<EOF
+          export/android/java_sdk_path = "/usr/lib/jvm/java-17-openjdk-amd64"
+          export/android/android_sdk_path = "/usr/lib/android-sdk"
+          export/android/debug_keystore = "$HOME/.android/debug.keystore"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          EOF
+
+      - name: Install Android Build Tools
+        run: |
+          yes | sdkmanager --sdk_root="$ANDROID_HOME" --licenses
+          sdkmanager --sdk_root="$ANDROID_HOME" \
+            "platform-tools" \
+            "build-tools;33.0.2" \
+            "platforms;android-33"
 
       - name: Extract game project
         run: |
@@ -50,7 +65,6 @@ jobs:
             exit 1
           fi
 
-          echo "ZIP: $ZIP_FILE"
           unzip -q "$ZIP_FILE" -d game
 
           PROJECT=$(find game -name project.godot -print -quit)
@@ -68,11 +82,12 @@ jobs:
           mkdir -p build
 
           godot --headless --verbose \
-            --export-debug Android \
+            --export-debug "Android" \
             "$PWD/build/Driftbound-Raft.apk"
 
+          test -f build/Driftbound-Raft.apk
+
       - name: Upload APK
-        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: Driftbound-Raft-APK
