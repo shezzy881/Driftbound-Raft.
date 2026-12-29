@@ -5,7 +5,7 @@ on:
 
 jobs:
   build:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-latest
 
     container:
       image: barichello/godot-ci:4.3
@@ -52,4 +52,43 @@ jobs:
             "build-tools;33.0.2" \
             "platforms;android-33"
 
-      -
+      - name: Extract game project
+        run: |
+          mkdir -p game
+
+          ZIP_FILE=$(find . -type f -iname '*.zip' \
+            -not -path './.git/*' -print -quit)
+
+          if [ -z "$ZIP_FILE" ]; then
+            echo "ZIP tidak ditemukan!"
+            exit 1
+          fi
+
+          unzip -q "$ZIP_FILE" -d game
+
+          PROJECT=$(find game -name project.godot -print -quit)
+
+          if [ -z "$PROJECT" ]; then
+            echo "project.godot tidak ditemukan!"
+            exit 1
+          fi
+
+          echo "PROJECT_DIR=$(dirname "$PROJECT")" >> "$GITHUB_ENV"
+
+      - name: Build Android APK
+        run: |
+          cd "$PROJECT_DIR"
+          sed -i 's/^\[rendering\]/[rendering]\ntextures\/vram_compression\/import_etc2_astc=true/' project.godot
+          mkdir -p build
+
+          godot --headless --verbose \
+            --export-debug "Android" \
+            "$PWD/build/Driftbound-Raft.apk"
+
+          test -f build/Driftbound-Raft.apk
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Driftbound-Raft-APK
+          path: ${{ env.PROJECT_DIR }}/build/Driftbound-Raft.apk
