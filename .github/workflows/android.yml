@@ -79,6 +79,9 @@ jobs:
         run: |
           cd "$PROJECT_DIR"
           sed -i 's/^\[rendering\]/[rendering]\ntextures\/vram_compression\/import_etc2_astc=true/' project.godot
+          cp "$GITHUB_WORKSPACE/main.gd" scripts/main.gd
+          sed -i 's/type="Node2D"/type="Node3D"/' scenes/main.tscn
+          sed -i 's|window/stretch/mode="canvas_items"|window/stretch/mode="canvas_items"\nwindow/stretch/aspect="expand"\nwindow/handheld/orientation=4|' project.godot
           mkdir -p build
 
           godot --headless --verbose \
